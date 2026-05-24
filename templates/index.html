@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>PCB Inspector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;600;700&family=Barlow+Condensed:wght@400;600;700&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#090c0e;--panel:#0d1215;--surface:#121920;--border:#1b2a35;
+  --accent:#00c8ff;--accent2:#ff6b35;
+  --pos:#ff8c42;--neg:#3d9cff;
+  --ok:#22d3a0;--warn:#f5c842;
+  --text:#c5d5e0;--muted:#3d5568;
+  --mono:'Share Tech Mono',monospace;
+  --sans:'Barlow',sans-serif;
+  --cond:'Barlow Condensed',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.05) 2px,rgba(0,0,0,.05) 4px);pointer-events:none;z-index:9999}
+
+/* ── Header ── */
+header{display:flex;align-items:center;justify-content:space-between;padding:0 28px;height:52px;background:var(--panel);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:12px}
+.logo-hex{width:30px;height:30px;background:var(--accent);clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);animation:hpulse 3s ease-in-out infinite}
+@keyframes hpulse{0%,100%{opacity:1}50%{opacity:.7}}
+.logo-name{font-family:var(--cond);font-size:19px;font-weight:700;letter-spacing:2px;color:#fff}
+.logo-sub{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:3px}
+.hdr-status{font-family:var(--mono);font-size:10px;color:var(--muted);display:flex;align-items:center;gap:7px}
+.sdot{width:7px;height:7px;border-radius:50%;background:var(--ok);animation:blink 2s step-end infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── Layout ── */
+main{display:grid;grid-template-columns:320px 1fr;min-height:calc(100vh - 52px)}
+aside{background:var(--panel);border-right:1px solid var(--border);padding:20px;display:flex;flex-direction:column;gap:18px;overflow-y:auto}
+.content{padding:22px;overflow-y:auto;display:flex;flex-direction:column;gap:20px}
+
+/* ── Labels ── */
+.sec-label{font-family:var(--mono);font-size:9px;color:var(--accent);letter-spacing:3px;text-transform:uppercase;border-bottom:1px solid var(--border);padding-bottom:7px;margin-bottom:10px}
+
+/* ── Upload zones ── */
+.upload-zone{border:1px dashed var(--border);border-radius:4px;padding:14px;cursor:pointer;transition:border-color .2s,background .2s;position:relative;text-align:center;min-height:90px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--accent);background:rgba(0,200,255,.04)}
+.upload-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.upload-icon{font-size:22px;color:var(--muted);transition:color .2s}
+.upload-zone:hover .upload-icon{color:var(--accent)}
+.upload-title{font-family:var(--cond);font-size:13px;font-weight:700;color:var(--text);letter-spacing:1px}
+.upload-hint{font-size:11px;color:var(--muted)}
+.preview-wrap{position:relative;margin-top:7px;border-radius:4px;overflow:hidden;border:1px solid var(--border);display:none}
+.preview-wrap img{width:100%;display:block;max-height:110px;object-fit:cover}
+.preview-badge{position:absolute;bottom:4px;right:4px;background:rgba(0,0,0,.72);font-family:var(--mono);font-size:8px;color:var(--accent);padding:2px 5px;border-radius:2px;letter-spacing:1px}
+
+/* ── Button ── */
+.run-btn{width:100%;padding:13px;background:linear-gradient(135deg,var(--accent),#007bb8);border:none;border-radius:4px;font-family:var(--cond);font-size:15px;font-weight:700;letter-spacing:3px;color:#000;cursor:pointer;transition:opacity .2s,box-shadow .2s,transform .1s;text-transform:uppercase;position:relative;overflow:hidden}
+.run-btn:disabled{opacity:.38;cursor:not-allowed}
+.run-btn:not(:disabled):hover{opacity:.88;box-shadow:0 0 28px rgba(0,200,255,.38)}
+.run-btn:not(:disabled):active{transform:scale(.98)}
+.run-btn::after{content:'';position:absolute;top:-50%;left:-60%;width:40%;height:200%;background:rgba(255,255,255,.18);transform:skewX(-20deg);transition:left .4s}
+.run-btn:not(:disabled):hover::after{left:120%}
+
+/* ── Progress ── */
+.prog-wrap{display:none}
+.prog-wrap.on{display:block}
+.prog-outer{background:var(--surface);border-radius:2px;height:2px;margin-top:7px;overflow:hidden}
+.prog-inner{height:100%;width:0%;background:var(--accent);transition:width .35s;box-shadow:0 0 6px var(--accent)}
+.prog-label{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:5px}
+
+/* ── Alert ── */
+.alert{padding:10px 14px;border-radius:4px;font-family:var(--mono);font-size:11px;display:none}
+.alert.on{display:block}
+.alert-err{background:rgba(255,50,50,.09);border:1px solid rgba(255,50,50,.28);color:#ff6060}
+.alert-ok{background:rgba(34,211,160,.09);border:1px solid rgba(34,211,160,.28);color:var(--ok)}
+
+/* ── Stats ── */
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:9px 11px}
+.stat-val{font-family:var(--mono);font-size:20px;font-weight:bold;color:var(--accent);line-height:1}
+.stat-lbl{font-size:9px;color:var(--muted);margin-top:3px;letter-spacing:1px;text-transform:uppercase}
+.timing-tbl{width:100%;border-collapse:collapse}
+.timing-tbl td{font-family:var(--mono);font-size:11px;padding:3px 0;border-bottom:1px solid var(--border);color:var(--text)}
+.timing-tbl td:last-child{text-align:right;color:var(--accent)}
+
+/* ── Defect list ── */
+.defect-list{display:flex;flex-direction:column;gap:3px;max-height:280px;overflow-y:auto}
+.defect-list::-webkit-scrollbar{width:3px}
+.defect-list::-webkit-scrollbar-thumb{background:var(--border)}
+.defect-item{display:flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:7px 9px;cursor:default}
+.defect-item:hover{border-color:var(--accent)}
+.defect-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.defect-dot.positive{background:var(--pos)}
+.defect-dot.negative{background:var(--neg)}
+.defect-name{font-family:var(--cond);font-weight:600;font-size:13px;flex:1}
+.defect-region{font-size:9px;color:var(--muted)}
+.defect-area{font-family:var(--mono);font-size:9px;color:var(--muted)}
+
+/* ── Tabs ── */
+.tab-nav{display:flex;border-bottom:1px solid var(--border)}
+.tab-btn{background:none;border:none;border-bottom:2px solid transparent;font-family:var(--cond);font-size:12px;font-weight:600;letter-spacing:2px;color:var(--muted);padding:9px 16px;cursor:pointer;text-transform:uppercase;transition:color .15s,border-color .15s;margin-bottom:-1px}
+.tab-btn:hover{color:var(--text)}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-pane{display:none}
+.tab-pane.active{display:block}
+
+/* ── Image grid ── */
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.img-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow:hidden;transition:border-color .15s,transform .15s}
+.img-card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.img-card-hdr{padding:7px 11px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)}
+.img-card-title{font-family:var(--mono);font-size:9px;color:var(--accent);letter-spacing:2px;text-transform:uppercase}
+.badge{font-family:var(--mono);font-size:8px;padding:2px 5px;border-radius:2px;letter-spacing:1px}
+.badge-pos{background:rgba(255,140,66,.14);color:var(--pos)}
+.badge-neg{background:rgba(61,156,255,.14);color:var(--neg)}
+.badge-inf{background:rgba(0,200,255,.1);color:var(--accent)}
+.img-card img{width:100%;display:block}
+
+/* ── Result hero ── */
+.result-hero{background:var(--surface);border:1px solid var(--accent);border-radius:4px;overflow:hidden;box-shadow:0 0 18px rgba(0,200,255,.12)}
+.result-hero img{width:100%;display:block}
+.result-hdr{padding:11px 15px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);background:rgba(0,200,255,.04)}
+.result-title{font-family:var(--cond);font-size:15px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.cnt-badge{font-family:var(--mono);font-size:13px;background:rgba(0,200,255,.1);border:1px solid var(--accent);color:var(--accent);padding:3px 11px;border-radius:2px}
+.legend{display:flex;gap:18px;padding:9px 15px;border-top:1px solid var(--border);flex-wrap:wrap}
+.leg-item{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted)}
+.leg-sw{width:11px;height:11px;border-radius:2px}
+
+/* ── Empty state ── */
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:70px 30px;text-align:center;border:1px dashed var(--border);border-radius:4px;color:var(--muted)}
+.empty-title{font-family:var(--cond);font-size:17px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.empty-sub{font-size:12px;max-width:280px;line-height:1.65}
+
+/* ── Responsive ── */
+@media(max-width:860px){main{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--border)}}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--panel)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.fade{animation:fadeIn .3s ease forwards}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-hex"></div>
+    <div>
+      <div class="logo-name">PCB INSPECTOR</div>
+      <div class="logo-sub">Defect Detection &amp; Classification</div>
+    </div>
+  </div>
+  <div class="hdr-status"><div class="sdot"></div>SYSTEM ONLINE</div>
+</header>
+
+<main>
+<!-- ── Sidebar ────────────────────────────────────────────── -->
+<aside>
+
+  <div>
+    <div class="sec-label">01 — Template image</div>
+    <div class="upload-zone" id="zone-template"
+         ondragover="drag(event,'template')"
+         ondragleave="undrag(event,'template')"
+         ondrop="drop(event,'template')">
+      <input type="file" id="in-template" accept="image/*"
+             onchange="setFile(event,'template')"/>
+      <div class="upload-icon">⬡</div>
+      <div class="upload-title">Reference PCB</div>
+      <div class="upload-hint">Defect-free board</div>
+    </div>
+    <div class="preview-wrap" id="pw-template">
+      <img id="prev-template" src="" alt="Template preview"/>
+      <div class="preview-badge">TEMPLATE</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-label">02 — Test image</div>
+    <div class="upload-zone" id="zone-test"
+         ondragover="drag(event,'test')"
+         ondragleave="undrag(event,'test')"
+         ondrop="drop(event,'test')">
+      <input type="file" id="in-test" accept="image/*"
+             onchange="setFile(event,'test')"/>
+      <div class="upload-icon">⬡</div>
+      <div class="upload-title">Inspection PCB</div>
+      <div class="upload-hint">Board under inspection</div>
+    </div>
+    <div class="preview-wrap" id="pw-test">
+      <img id="prev-test" src="" alt="Test preview"/>
+      <div class="preview-badge">TEST</div>
+    </div>
+  </div>
+
+  <div>
+    <button class="run-btn" id="run-btn" onclick="runInspection()" disabled>
+      ▶ &nbsp;Run Inspection
+    </button>
+    <div class="prog-wrap" id="prog-wrap">
+      <div class="prog-outer"><div class="prog-inner" id="prog-bar"></div></div>
+      <div class="prog-label" id="prog-lbl">Initialising…</div>
+    </div>
+  </div>
+
+  <div id="alert-box" class="alert"></div>
+
+  <div id="sidebar-results" style="display:none">
+    <div class="sec-label">03 — Summary</div>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-val" id="s-count">—</div>
+        <div class="stat-lbl">Defects found</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="s-time">—</div>
+        <div class="stat-lbl">Total time (s)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="s-pos" style="color:var(--pos)">—</div>
+        <div class="stat-lbl">Positive defects</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val" id="s-neg" style="color:var(--neg)">—</div>
+        <div class="stat-lbl">Negative defects</div>
+      </div>
+    </div>
+
+    <div class="sec-label" style="margin-top:14px">04 — Timing</div>
+    <table class="timing-tbl" id="timing-tbl"></table>
+
+    <div class="sec-label" style="margin-top:14px">05 — Defect list</div>
+    <div class="defect-list" id="defect-list"></div>
+  </div>
+
+</aside>
+
+<!-- ── Content ────────────────────────────────────────────── -->
+<div class="content">
+
+  <div class="empty" id="empty-state">
+    <svg width="100" height="100" viewBox="0 0 100 100" fill="none" opacity=".25">
+      <rect x="5" y="5" width="90" height="90" stroke="currentColor" stroke-width=".8"/>
+      <circle cx="25" cy="25" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="50" cy="25" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="75" cy="25" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="25" cy="50" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="75" cy="50" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="25" cy="75" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="50" cy="75" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <circle cx="75" cy="75" r="6" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="31" y1="25" x2="44" y2="25" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="56" y1="25" x2="69" y2="25" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="25" y1="31" x2="25" y2="69" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="75" y1="31" x2="75" y2="69" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="50" y1="31" x2="50" y2="69" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="31" y1="50" x2="69" y2="50" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="31" y1="75" x2="44" y2="75" stroke="currentColor" stroke-width="1.2"/>
+      <line x1="56" y1="75" x2="69" y2="75" stroke="currentColor" stroke-width="1.2"/>
+    </svg>
+    <div class="empty-title">Awaiting Inspection</div>
+    <div class="empty-sub">Upload a template and a test PCB image, then click Run Inspection.</div>
+  </div>
+
+  <div id="results-area" style="display:none">
+
+    <div class="tab-nav">
+      <button class="tab-btn active" onclick="showTab('result')">Result</button>
+      <button class="tab-btn" onclick="showTab('preprocessing')">Pre-processing</button>
+      <button class="tab-btn" onclick="showTab('segmentation')">Segmentation</button>
+      <button class="tab-btn" onclick="showTab('detection')">Detection</button>
+    </div>
+
+    <!-- Result tab -->
+    <div id="tab-result" class="tab-pane active fade">
+      <div class="result-hero" style="margin-top:14px">
+        <div class="result-hdr">
+          <div class="result-title">Final inspection result</div>
+          <div class="cnt-badge" id="hero-count">0 DEFECTS</div>
+        </div>
+        <img id="result-img" src="" alt="Result"/>
+        <div class="legend">
+          <div class="leg-item">
+            <div class="leg-sw" style="background:var(--pos)"></div>
+            Positive — extra material
+          </div>
+          <div class="leg-item">
+            <div class="leg-sw" style="background:var(--neg)"></div>
+            Negative — missing material
+          </div>
+        </div>
+      </div>
+      <div class="img-grid" id="grid-compare" style="margin-top:12px"></div>
+    </div>
+
+    <!-- Pre-processing tab -->
+    <div id="tab-preprocessing" class="tab-pane fade">
+      <div class="img-grid" id="grid-preproc" style="margin-top:14px"></div>
+    </div>
+
+    <!-- Segmentation tab -->
+    <div id="tab-segmentation" class="tab-pane fade">
+      <div class="img-grid" id="grid-seg" style="margin-top:14px"></div>
+    </div>
+
+    <!-- Detection tab -->
+    <div id="tab-detection" class="tab-pane fade">
+      <div class="img-grid" id="grid-det" style="margin-top:14px"></div>
+    </div>
+
+  </div>
+</div>
+</main>
+
+<script>
+const files = {template: null, test: null};
+
+function setFile(e, which) {
+  const f = e.target.files[0]; if (!f) return; applyFile(which, f);
+}
+function drag(e, which) { e.preventDefault(); document.getElementById('zone-'+which).classList.add('drag'); }
+function undrag(e, which) { document.getElementById('zone-'+which).classList.remove('drag'); }
+function drop(e, which) {
+  e.preventDefault(); undrag(e, which);
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) applyFile(which, f);
+}
+function applyFile(which, f) {
+  files[which] = f;
+  const r = new FileReader();
+  r.onload = ev => {
+    document.getElementById('prev-'+which).src = ev.target.result;
+    document.getElementById('pw-'+which).style.display = 'block';
+  };
+  r.readAsDataURL(f);
+  document.getElementById('run-btn').disabled = !(files.template && files.test);
+}
+
+function showAlert(msg, type='err') {
+  const el = document.getElementById('alert-box');
+  el.textContent = msg;
+  el.className = 'alert on alert-'+type;
+  setTimeout(() => el.classList.remove('on'), 7000);
+}
+
+const STAGES = [
+  [8,  'Loading images…'],
+  [20, 'Registering images…'],
+  [40, 'Pre-processing…'],
+  [58, 'Segmenting PCB…'],
+  [74, 'Detecting defects…'],
+  [90, 'Classifying defects…'],
+  [97, 'Building report…'],
+];
+let _stageIdx = 0, _stageTimer = null;
+
+function startProgress() {
+  document.getElementById('prog-wrap').classList.add('on');
+  _stageIdx = 0;
+  setProgress(0, 'Starting…');
+  _stageTimer = setInterval(() => {
+    if (_stageIdx < STAGES.length) {
+      setProgress(STAGES[_stageIdx][0], STAGES[_stageIdx][1]);
+      _stageIdx++;
+    }
+  }, 650);
+}
+function stopProgress() {
+  clearInterval(_stageTimer);
+  setProgress(100, 'Complete.');
+  setTimeout(() => document.getElementById('prog-wrap').classList.remove('on'), 900);
+}
+function setProgress(pct, lbl) {
+  document.getElementById('prog-bar').style.width = pct + '%';
+  document.getElementById('prog-lbl').textContent = lbl;
+}
+
+async function runInspection() {
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  startProgress();
+  document.getElementById('empty-state').style.display = 'flex';
+  document.getElementById('results-area').style.display = 'none';
+
+  try {
+    const fd = new FormData();
+    fd.append('template', files.template);
+    fd.append('test',     files.test);
+    const res  = await fetch('/inspect', {method:'POST', body:fd});
+    const data = await res.json();
+    if (data.error) { showAlert(data.error); return; }
+    stopProgress();
+    render(data);
+    showAlert('Inspection complete — ' + data.defect_count + ' defect(s) found.', 'ok');
+  } catch (err) {
+    showAlert('Network error: ' + err.message);
+    stopProgress();
+  } finally {
+    btn.disabled = false;
+    btn.disabled = !(files.template && files.test);
+  }
+}
+
+function render(data) {
+  const {timing, defects, defect_count, images} = data;
+
+  document.getElementById('empty-state').style.display   = 'none';
+  document.getElementById('results-area').style.display  = 'block';
+  document.getElementById('sidebar-results').style.display = 'block';
+
+  // Summary stats
+  const pos = defects.filter(d => d.polarity === 'positive').length;
+  const neg = defects.filter(d => d.polarity === 'negative').length;
+  document.getElementById('s-count').textContent = defect_count;
+  document.getElementById('s-time').textContent  = timing.total;
+  document.getElementById('s-pos').textContent   = pos;
+  document.getElementById('s-neg').textContent   = neg;
+  document.getElementById('hero-count').textContent =
+    defect_count + ' DEFECT' + (defect_count !== 1 ? 'S' : '');
+
+  // Timing table
+  document.getElementById('timing-tbl').innerHTML =
+    Object.entries(timing).map(([k, v]) =>
+      `<tr><td>${k}</td><td>${v}s</td></tr>`
+    ).join('');
+
+  // Defect list
+  document.getElementById('defect-list').innerHTML = defects.length === 0
+    ? '<div style="text-align:center;color:var(--muted);font-size:11px;padding:10px">No defects detected</div>'
+    : defects.map(d => `
+        <div class="defect-item">
+          <div class="defect-dot ${d.polarity}"></div>
+          <div style="flex:1">
+            <div class="defect-name">${d.type}</div>
+            <div class="defect-region">${d.region.replace(/_/g,' ')}</div>
+          </div>
+          <div class="defect-area">${d.area}px</div>
+        </div>`
+    ).join('');
+
+  // Result image
+  document.getElementById('result-img').src = images.result;
+
+  // Tab grids
+  fill('grid-compare', [
+    {title:'Template',        img:images.template,        badge:'REF',     cls:'badge-inf'},
+    {title:'Registered test', img:images.registered,      badge:'ALIGNED', cls:'badge-inf'},
+    {title:'Defect overlay',  img:images.overlay,         badge:'OVERLAY', cls:'badge-inf'},
+  ]);
+  fill('grid-preproc', [
+    {title:'Grey scale',       img:images.grey_scale,      badge:'EQ.1',    cls:'badge-inf'},
+    {title:'Median 7×7',       img:images.median_filtered, badge:'NOISE↓',  cls:'badge-inf'},
+    {title:'Gaussian LP σ=1',  img:images.gauss_filtered,  badge:'SMOOTH',  cls:'badge-inf'},
+  ]);
+  fill('grid-seg', [
+    {title:'Wiring tracks',    img:images.seg_wiring,      badge:'95<G<140',cls:'badge-inf'},
+    {title:'Soldering pads',   img:images.seg_soldering,   badge:'G>140',   cls:'badge-inf'},
+    {title:'Holes',            img:images.seg_holes,       badge:'FILLED',  cls:'badge-inf'},
+  ]);
+  fill('grid-det', [
+    {title:'PD — wiring',      img:images.pd_wiring,       badge:'POSITIVE',cls:'badge-pos'},
+    {title:'ND — wiring',      img:images.nd_wiring,       badge:'NEGATIVE',cls:'badge-neg'},
+    {title:'PD — solder pads', img:images.pd_soldering,    badge:'POSITIVE',cls:'badge-pos'},
+    {title:'ND — solder pads', img:images.nd_soldering,    badge:'NEGATIVE',cls:'badge-neg'},
+  ]);
+
+  showTab('result');
+}
+
+function fill(id, items) {
+  document.getElementById(id).innerHTML = items.map(({title, img, badge, cls}) => `
+    <div class="img-card">
+      <div class="img-card-hdr">
+        <div class="img-card-title">${title}</div>
+        <div class="badge ${cls}">${badge}</div>
+      </div>
+      <img src="${img}" alt="${title}" loading="lazy"/>
+    </div>`
+  ).join('');
+}
+
+function showTab(name) {
+  const names = ['result','preprocessing','segmentation','detection'];
+  document.querySelectorAll('.tab-btn').forEach((b, i) =>
+    b.classList.toggle('active', names[i] === name));
+  document.querySelectorAll('.tab-pane').forEach(p => {
+    p.classList.remove('active');
+    p.classList.remove('fade');
+  });
+  const pane = document.getElementById('tab-'+name);
+  if (pane) {
+    pane.classList.add('active');
+    void pane.offsetWidth;   // force reflow for animation restart
+    pane.classList.add('fade');
+  }
+}
+</script>
+</body>
+</html>
